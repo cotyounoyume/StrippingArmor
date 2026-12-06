@@ -99,10 +99,14 @@
 #include <toml++/toml.h>
 // Clib
 #include "RE/Starfield.h"
-#include "REL/Relocation.h"
 #include "SFSE/SFSE.h"
 
-namespace logger = SFSE::log;
+// libxse/commonlibsf builds spdlog with std::format, so fmt is no longer available.
+// Keep the existing fmt::format call sites working on top of std::format.
+namespace fmt
+{
+	using std::format;
+}
 
 // winnt
 #include <ShlObj_core.h>
@@ -111,7 +115,6 @@ namespace logger = SFSE::log;
 #undef max
 
 using namespace std::literals;
-using namespace REL::literals;
 
 #define DLLEXPORT extern "C" [[maybe_unused]] __declspec(dllexport)
 

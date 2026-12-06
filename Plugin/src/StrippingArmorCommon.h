@@ -2,6 +2,8 @@
 #include "Common.h"
 #include "Config.h"
 #include "Event.h"
+#include <Windows.h>
+#include <Xinput.h>
 
 namespace StrippingArmorCommon
 {

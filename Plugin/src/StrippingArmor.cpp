@@ -4,6 +4,8 @@ namespace StrippingArmor
 {
 	void MainLoop()
 	{
+		Debug("Main Loop Start");
+
 		Config::ReadIni();
 		bool isext = false;
 		while (true) {
@@ -38,6 +40,11 @@ namespace StrippingArmor
 		StrippingArmorLoot::ResetParameter();
 		StateMachine::ClearListForPickpocketTarget();
 		StateMachine::ClearListForForKeytap();
+		// These hold raw TESObjectREFR* too; keeping them across a load let AddKeywordMonitoring
+		// call HasKeyword on references that no longer exist.
+		StrippingArmorByKey::AddKeywordWaitingList.clear();
+		StrippingArmorByKey::DialogTarget = nullptr;
+		StrippingArmorCommon::ShouldShowSpacesuitMap.clear();
 
 		Debug("in ResetParameter: end");
 	}

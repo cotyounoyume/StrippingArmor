@@ -8,4 +8,5 @@ build/
 Plugin/dist
 aaacmake.bat
 bbb_rebuild.bat
-*.txt
+
+.xmake/
