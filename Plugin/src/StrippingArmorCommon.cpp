@@ -5,7 +5,7 @@ namespace StrippingArmorCommon
 	bool MCHasKeyword(RE::TESObjectREFR* object, std::string keywordString)
 	{
 		auto keyword = GetKeyword(keywordString);
-		if (!keyword)
+		if (!object || !keyword)
 			return false;
 		return object->HasKeyword(keyword);
 	}
@@ -177,9 +177,10 @@ namespace StrippingArmorCommon
 			return true;
 		}
 
-		bool isReadyCandidate = member->HasKeyword(StrippingArmorCommon::GetKeyword("SACandidateCheckReady"));
-		bool isReadyCorpse = member->HasKeyword(StrippingArmorCommon::GetKeyword("SACorpseCheckReady"));
-		bool ShouldShowSpaceSuitOK = member->HasKeyword(StrippingArmorCommon::GetKeyword("SAConditionShouldShowSuit"));
+		// MCHasKeyword returns false when the keyword is not in KeywordMap (never passes nullptr to the game function).
+		bool isReadyCandidate = MCHasKeyword(member, "SACandidateCheckReady");
+		bool isReadyCorpse = MCHasKeyword(member, "SACorpseCheckReady");
+		bool ShouldShowSpaceSuitOK = MCHasKeyword(member, "SAConditionShouldShowSuit");
 		Debug(fmt::format("ShouldShowSpaceSuit: {}({}): isReadyCandidate={}, isReadyCorpse={}, ShouldShowSpaceSuitOK={}",
 			member->GetFormEditorID(), Utility::num2hex(member->formID), isReadyCandidate, isReadyCorpse, ShouldShowSpaceSuitOK));
 		if (isReadyCandidate || isReadyCorpse) {
@@ -213,7 +214,7 @@ namespace StrippingArmorCommon
 				editorID = "Dummy_NormalAlt_Clothes";
 			else
 				editorID = "Dummy_Normal_Clothes";
-		} else if (NeedDummysuit(member)) {
+		} else {
 			if (Config::GetAlternativeClothEnabled()) {
 				editorID = "Dummy_NormalAlt_Spacesuit";
 				editorIDsub = "Dummy_NormalAlt_Clothes";
@@ -224,6 +225,10 @@ namespace StrippingArmorCommon
 		}
 
 		auto armor = StrippingArmorCommon::GetArmor(editorID);
+		if (!armor) {
+			Error(format("EquipDummysuit: armor({}) was not found. skip", editorID));
+			return;
+		}
 		auto armorsub = armor;
 		if (editorIDsub == "")
 			armorsub = nullptr;
@@ -245,6 +250,10 @@ namespace StrippingArmorCommon
 
 		auto editorID = isSuit ? "Dummy_Toggle_Spacesuit" : "Dummy_Toggle_Clothes";
 		auto armor = StrippingArmorCommon::GetArmor(editorID);
+		if (!armor) {
+			Error(format("EquipToggleSuit: armor({}) was not found. skip", editorID));
+			return;
+		}
 		Utility::ExecuteCommandStringOnFormID(member->formID, fmt::format("EquipItem {}", Utility::num2hex(armor->formID)));
 
 		Info(format("EquipToggleSuit: finish: {}", member->GetFormEditorID()));
@@ -266,6 +275,10 @@ namespace StrippingArmorCommon
 			bool isSuit = IsSuit(member);
 			auto keywords = GetKeywordMapFromActor(member);
 			auto armor = GetArmorFromKeywordMap(keywords, isSuit);
+			if (!armor) {
+				Error(format("ToggleBodyRoute: dummy armor for {} was not found. skip", member->GetFormEditorID()));
+				return;
+			}
 			Utility::EquipItem(member, armor->formID);
 			for (auto itr = keywords.begin(); itr != keywords.end(); ++itr) {
 				Debug(fmt::format("Debug:{} RemoveKeyword:{}", member->GetFormEditorID(), itr->first));
@@ -346,6 +359,18 @@ namespace StrippingArmorCommon
 		return false;
 	}
 
+    XINPUT_STATE xinputState;
+
+    bool IsGamepadButtonPressed(WORD button) {
+        DWORD result = XInputGetState(0, &xinputState);
+        
+        if (result == ERROR_SUCCESS) {
+            return (xinputState.Gamepad.wButtons & button) != 0;
+        }
+        
+        return false;
+    }
+
 	bool IsKeyPressed(std::string debug)
 	{
 		if (!Config::GetStrippingKeyOn())
@@ -356,7 +381,26 @@ namespace StrippingArmorCommon
 		}
 		if (Utility::IsMenuOthersOpen())
 			return false;
-		bool result = SFSE::WinAPI::GetKeyState(Config::GetStrippingKeyNumber()) & 0x8000;
+		//bool keyboardPressed = SFSE::WinAPI::GetKeyState(Config::GetStrippingKeyNumber()) & 0x8000;
+		bool keyboardPressed = ::GetKeyState(Config::GetStrippingKeyNumber()) & 0x8000;
+
+
+	    bool controllerPressed = false;
+	    uint32_t buttonCode = Config::GetControllerButtonCode();
+	    if (buttonCode != 0) {
+	        WORD xInputButton = 0;
+	        switch (buttonCode) {
+	            case SFSE::InputMap::kGamepadButtonOffset_A: xInputButton = XINPUT_GAMEPAD_A; break;
+	            case SFSE::InputMap::kGamepadButtonOffset_B: xInputButton = XINPUT_GAMEPAD_B; break;
+	            case SFSE::InputMap::kGamepadButtonOffset_X: xInputButton = XINPUT_GAMEPAD_X; break;
+	            case SFSE::InputMap::kGamepadButtonOffset_Y: xInputButton = XINPUT_GAMEPAD_Y; break;
+	            case SFSE::InputMap::kGamepadButtonOffset_LEFT_SHOULDER: xInputButton = XINPUT_GAMEPAD_LEFT_SHOULDER; break;
+	            case SFSE::InputMap::kGamepadButtonOffset_RIGHT_SHOULDER: xInputButton = XINPUT_GAMEPAD_RIGHT_SHOULDER; break;
+	        }
+	        controllerPressed = IsGamepadButtonPressed(xInputButton);
+	    }
+
+	    bool result = keyboardPressed || controllerPressed;
 		if (result) {
 			Debug(fmt::format("IsKeyPressed: {}", debug));
 			WaitCount = WaitCountPlus;
@@ -372,7 +416,8 @@ namespace StrippingArmorCommon
 			WaitCount--;
 			return false;
 		}
-		bool result = SFSE::WinAPI::GetKeyState(Config::GetToggleKeyNumber()) & 0x8000;
+		//bool result = SFSE::WinAPI::GetKeyState(Config::GetToggleKeyNumber()) & 0x8000;
+		bool result = ::GetKeyState(Config::GetToggleKeyNumber()) & 0x8000;
 		if (result)
 			WaitCount = WaitCountPlus;
 		return result;

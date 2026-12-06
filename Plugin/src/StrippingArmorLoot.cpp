@@ -92,7 +92,9 @@ namespace StrippingArmorLoot
 		bool needHouseKeep = false;
 		for (auto member : members) {
 			//Debug(format("MonitoringBodiesForLoot: member {}({}): stage:{}", member->GetFormEditorID(), member->formID, static_cast<int>(StateMachine::GetStage(member))));
-			if (!member || !Utility::IsInSameCell(StrippingArmorCommon::Player, member)) {
+			if (!member)
+				continue;
+			if (!Utility::IsInSameCell(StrippingArmorCommon::Player, member)) {
 				Debug(fmt::format("MonitoringBodiesForLoot: member:{}({}) is NOT in same cell", member->GetFormEditorID(), Utility::num2hex(member->formID)));
 				StateMachine::SetStage(member, StateMachine::STAGE::kRemove, "MonitoringBodiesForLoot");
 				needHouseKeep = true;
@@ -228,7 +230,7 @@ namespace StrippingArmorLoot
 
 			if (StrippingArmorCommon::IsDummySuits(item)) 
 				continue;
-			bool isEquipped = actor->IsObjectEquipped(item);
+			bool isEquipped = Utility::IsObjectEquipped(actor, item);
 			Info(fmt::format("  ReadyForLoot: isEquipped: {}", isEquipped));
 
 			if (!(count == 1 && isEquipped)) {
@@ -326,7 +328,12 @@ namespace StrippingArmorLoot
 	void ChangingCorpseByPapyrus(RE::TESObjectREFR* targetActor, int HighOrLow)
 	{
 		std::string scriptMethod = "ChangingCorpse";
-		Utility::ExecuteCommandString(fmt::format("cgf \"zzStrippingArmor.{}\" \"{}\" \"{}\" \"{}\" \"{}\"", scriptMethod, targetActor->formID, GetCorpsesuit(targetActor)->formID, HighOrLow, Config::GetCorpseTimer()));
+		auto        corpsesuit = GetCorpsesuit(targetActor);  // nullptr if HighOrLow changed meanwhile or the record is missing
+		if (!corpsesuit) {
+			Error(format("ChangingCorpseByPapyrus: corpse suit for {} was not found. skip", targetActor->GetFormEditorID()));
+			return;
+		}
+		Utility::ExecuteCommandString(fmt::format("cgf \"zzStrippingArmor.{}\" \"{}\" \"{}\" \"{}\" \"{}\"", scriptMethod, targetActor->formID, corpsesuit->formID, HighOrLow, Config::GetCorpseTimer()));
 	}
 
 	RE::TESObjectARMO* GetCorpsesuit(RE::TESObjectREFR* member)
@@ -358,7 +365,7 @@ namespace StrippingArmorLoot
 
 		auto armorMap = Utility::CollectInventoryArmors(actor);
 		for (auto itr = armorMap.begin(); itr != armorMap.end(); ++itr) {
-			if (itr->second != 1 || !actor->IsObjectEquipped(itr->first))
+			if (itr->second != 1 || !Utility::IsObjectEquipped(actor, itr->first))
 				continue;
 			if (StrippingArmorCommon::IsDummySuits(itr->first))
 				continue;

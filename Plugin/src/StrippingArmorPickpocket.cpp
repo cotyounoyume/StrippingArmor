@@ -42,9 +42,9 @@ namespace StrippingArmorPickpocket
 		Info(fmt::format("debug: GetTraditionalLootingOn():{}", Config::GetTraditionalLootingOn()));
 		Info(fmt::format("debug: GetTraditionalLootingOn():{}", Config::SettingsBoolMapGeneralMajor["TraditionalLootingOnly"]));
 
-		Info(format("AddPickpocketItems: {}", member->GetFormEditorID()));
 		if (member == nullptr)
 			return;
+		Info(format("AddPickpocketItems: {}", member->GetFormEditorID()));
 		auto armors = Utility::CollectEquipArmorsWithoutCount(member);
 
 		std::unordered_map<std::string, bool> flag;
@@ -111,7 +111,8 @@ namespace StrippingArmorPickpocket
 				continue;
 			}
 			if (!armorMap.contains(part)) {
-				Error(fmt::format("flagItem({}) exists, but, armor doesn't exist. skip and delete keyword({})", miscMap[part]->GetFormEditorID(), sKeyword));
+				// miscMap has no entry for this part here (checked above); indexing it inserted nullptr and crashed.
+				Error(fmt::format("keyword({}) exists, but neither the flag item nor the armor exists. skip and delete keyword", sKeyword));
 				StrippingArmorCommon::RemoveKeyword(member, sKeyword);
 				continue;
 			}
@@ -127,6 +128,7 @@ namespace StrippingArmorPickpocket
 			Info(fmt::format("part:{}, name:{}", part, Part2MiscMap[part]));
 			if (!weapon) {
 				Info(fmt::format("weapon is null"));
+				continue;
 			}
 			int num = U::GetItemCount(0x14, weapon->formID, "WEAPON");
 			Info(fmt::format("flagItem:{}, num:{}", weapon->GetFormEditorID(), num));

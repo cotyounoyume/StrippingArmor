@@ -4,7 +4,16 @@ namespace Utility
 {
 	void ExecuteCommandString(std::string command, std::string displayPrefix)
 	{
-		ExecuteCommand(0, command.data());
+		// Resolved lazily (after SFSE::Init) instead of at static initialization.
+		using manager_t = void*;
+		using execute_t = void(manager_t, const char*);
+		static REL::Relocation<manager_t*> manager{ REL::ID(ConsoleManager_ID) };
+		static REL::Relocation<execute_t*> execute{ REL::ID(ConsoleExecute_ID) };
+		if (*manager == nullptr) {
+			Error(displayPrefix + "console manager is not ready: " + command);
+			return;
+		}
+		execute(*manager, command.c_str());
 		Info(displayPrefix + command);
 	}
 
@@ -27,7 +36,7 @@ namespace Utility
 		if (NotificationOn)
 			RE::DebugNotification(message.c_str());
 		if (InfoOn)
-			logger::info("{}", message);
+			REX::INFO("{}", message);
 	}
 
 	void Notification(std::string message, bool flg)
@@ -39,7 +48,7 @@ namespace Utility
 		if (NotificationOn)
 			RE::DebugNotification(message.c_str());
 		if (InfoOn)
-			logger::info("{}", message);
+			REX::INFO("{}", message);
 	}
 
 	void SetLogLevel(int level)
@@ -223,17 +232,17 @@ namespace Utility
 
 	bool HasKeyword(RE::TESObjectARMO* armor, std::string keyword)
 	{
-		return armor->ContainsKeywordString(keyword);
+		return armor && armor->ContainsKeywordString(keyword);
 	}
 
 	bool HasKeyword(RE::TESObjectWEAP* weapon, std::string keyword)
 	{
-		return weapon->ContainsKeywordString(keyword);
+		return weapon && weapon->ContainsKeywordString(keyword);
 	}
 
 	bool HasKeyword(RE::TESObjectMISC* item, std::string keyword)
 	{
-		return item->ContainsKeywordString(keyword);
+		return item && item->ContainsKeywordString(keyword);
 	}
 
 	bool HasKeyword(RE::TESObjectREFR* member, std::string keyword)
@@ -243,13 +252,15 @@ namespace Utility
 
 	bool HasKeyword(RE::TESObjectREFR* member, RE::BGSKeyword* keyword)
 	{
-		return member->HasKeyword(keyword);
+		// GetKeywordFromString returns nullptr when the ESM record is missing; don't pass it to the game function.
+		return member && keyword && member->HasKeyword(keyword);
 	}
 
 	bool HasKeyword(RE::TESBoundObject* item, RE::BGSKeyword* keyword)
 	{
+		// Previously recursed into itself (no ARMO+BGSKeyword overload). Unused, but made safe.
 		auto armor = BoundObjectToArmor(item);
-		return HasKeyword(armor, keyword);
+		return armor && keyword && armor->HasKeyword(keyword);
 	}
 
 	RE::BGSKeyword* GetKeywordFromString(std::string editorID)
@@ -507,8 +518,8 @@ namespace Utility
 
 		auto scanner = [](const RE::BGSInventoryItem& item) -> RE::BSContainer::ForEachResult {
 			if (item.object->IsArmor()) {
-				auto armor = BoundObjectToArmor(item.object);
-				ArmorForScanner[armor] += GetEquipmentStackCount(item);
+				if (auto armor = BoundObjectToArmor(item.object))
+					ArmorForScanner[armor] += GetEquipmentStackCount(item);
 			}
 			return RE::BSContainer::ForEachResult::kContinue;
 		};
@@ -521,8 +532,8 @@ namespace Utility
 		ArmorVector.clear();
 		auto scanner = [](const RE::BGSInventoryItem& item) -> RE::BSContainer::ForEachResult {
 			if (item.object->IsArmor()) {
-				auto armor = BoundObjectToArmor(item.object);
-				ArmorVector.push_back(armor);
+				if (auto armor = BoundObjectToArmor(item.object))
+					ArmorVector.push_back(armor);
 			}
 			return RE::BSContainer::ForEachResult::kContinue;
 		};
@@ -559,13 +570,28 @@ namespace Utility
 
 		auto scanner = [](const RE::BGSInventoryItem& item) -> RE::BSContainer::ForEachResult {
 			if (item.object->IsArmor()) {
-				auto armor = BoundObjectToArmor(item.object);
-				ArmorForScanner[armor] += GetEquipmentStackCount(item);
+				if (auto armor = BoundObjectToArmor(item.object))
+					ArmorForScanner[armor] += GetEquipmentStackCount(item);
 			}
 			return RE::BSContainer::ForEachResult::kContinue;
 		};
 		actor->ForEachInventoryItem(scanner);
 		return ArmorForScanner;
+	}
+
+	bool IsObjectEquipped(RE::TESObjectREFR* actor, RE::TESBoundObject* object)
+	{
+		if (actor == nullptr || object == nullptr)
+			return false;
+		bool equipped = false;
+		actor->ForEachInventoryItem([&](const RE::BGSInventoryItem& item) -> RE::BSContainer::ForEachResult {
+			if (item.object == object && item.IsEquipped()) {
+				equipped = true;
+				return RE::BSContainer::ForEachResult::kStop;
+			}
+			return RE::BSContainer::ForEachResult::kContinue;
+		});
+		return equipped;
 	}
 
 	std::unordered_map<RE::TESObjectWEAP*, int> CollectInventoryWeapons(RE::TESObjectREFR* actor)
@@ -574,8 +600,8 @@ namespace Utility
 
 		auto scanner = [](const RE::BGSInventoryItem& item) -> RE::BSContainer::ForEachResult {
 			if (item.object->IsWeapon()) {
-				auto weapon = BoundObjectToWeapon(item.object);
-				WeaponForScanner[weapon] += GetEquipmentStackCount(item);
+				if (auto weapon = BoundObjectToWeapon(item.object))
+					WeaponForScanner[weapon] += GetEquipmentStackCount(item);
 			}
 			return RE::BSContainer::ForEachResult::kContinue;
 		};
@@ -623,37 +649,23 @@ namespace Utility
 		return RefsForScanner;
 	}
 
-	template<typename T>
-    T* GetMember(void* base, std::ptrdiff_t offset) {
-        auto address = std::uintptr_t(base) + offset;
-        auto reloc = REL::Relocation<T*>(address);
-        return reloc.get();
-    }
-
 	std::unordered_map<RE::TESObjectREFR*, bool> CollectRefsInCellInRangeAlt(RE::TESObjectCELL* cell, RE::TESObjectREFR* actor, float radius)
 	{
-		uint32_t cellAddr = reinterpret_cast<uint32_t>(cell);
-		auto references = GetMember<RE::BSTArray<RE::NiPointer<RE::TESObjectREFR>>>(cell, TESObjectCELL_references_offset);
+		// libxse/commonlibsf defines TESObjectCELL::references (0x80 on 1.16.244) and
+		// ForEachReference takes the cell lock, so the hand-written offset is no longer needed.
 		std::unordered_map<RE::TESObjectREFR*, bool> RefsForScanner;
-        for (const auto& ref : *references) {
-			if (!ref)
-				continue;
+		if (cell == nullptr || actor == nullptr)
+			return RefsForScanner;
+		const auto origin = actor->GetPosition();
+		cell->ForEachReference([&](const RE::NiPointer<RE::TESObjectREFR>& ref) {
 			auto refr = ref.get();
-			if (!refr->IsActor())
-				continue;
+			if (!refr || !refr->IsActor())
+				return RE::BSContainer::ForEachResult::kContinue;
 			Debug(fmt::format("formID:{:x}, editorID:{}", refr->formID, refr->GetFormEditorID()));
-        }
-        for (const auto& ref : *references) {
-			if (!ref)
-				continue;
-			auto refr = ref.get();
-			if (!refr->IsActor())
-				continue;
-			Debug(fmt::format("formID:{:x}, editorID:{}", refr->formID, refr->GetFormEditorID()));
-			if (actor->GetPosition().GetDistance(refr->GetPosition()) > radius)
-				continue;
-			RefsForScanner[refr] = true;
-        }
+			if (origin.GetDistance(refr->GetPosition()) <= radius)
+				RefsForScanner[refr] = true;
+			return RE::BSContainer::ForEachResult::kContinue;
+		});
 		return RefsForScanner;
 	}
 
@@ -710,6 +722,8 @@ namespace Utility
 		//	Debug(fmt::format("ref is {}({})", num2hex(ref->formID), ref->GetFormEditorID())); 
 		//}
 		//return RefsForScanner;
+		// Unused legacy implementation (kept commented). Use CollectRefsInCellInRangeAlt.
+		return {};
 	}
 
 	RE::NiPoint3A ConvertFromNP3ToNP3A(RE::NiPoint3 origin)
@@ -775,26 +789,25 @@ namespace Utility
 
 	RE::TESObjectARMO* BoundObjectToArmor(RE::TESBoundObject* item)
 	{
+		// Cast by form type (was: re-lookup by editor ID, which returns nullptr when the editor ID
+		// is missing or ambiguous, and the nullptr then reached callers that dereference it).
 		if (!item || !item->IsArmor())
 			return nullptr;
-		auto armor = RE::TESForm::LookupByEditorID<RE::TESObjectARMO>(item->GetFormEditorID());
-		return armor;
+		return item->As<RE::TESObjectARMO>();
 	}
 
 	RE::TESObjectWEAP* BoundObjectToWeapon(RE::TESBoundObject* item)
 	{
 		if (!item || !item->IsWeapon())
 			return nullptr;
-		auto weapon = RE::TESForm::LookupByEditorID<RE::TESObjectWEAP>(item->GetFormEditorID());
-		return weapon;
+		return item->As<RE::TESObjectWEAP>();
 	}
 
 	RE::TESObjectMISC* BoundObjectToMisc(RE::TESBoundObject* item)
 	{
 		if (!item || !item->Is(RE::FormType::kMISC))
 			return nullptr;
-		auto misc = RE::TESForm::LookupByEditorID<RE::TESObjectMISC>(item->GetFormEditorID());
-		return misc;
+		return item->As<RE::TESObjectMISC>();
 	}
 
 	void AddItem(RE::TESObjectREFR* member, int itemFormID, int num) { AddItem(member->formID, itemFormID, num); }
@@ -826,7 +839,7 @@ namespace Utility
 		ExecuteCommandStringOnFormID(actorFormID, fmt::format("EquipItem {}", num2hex(itemFormID)));
 	}
 
-	int GetItemCount(RE::TESObjectREFR* member, int itemFormID, std::string itemType) { GetItemCount(member->formID, itemFormID, itemType); }
+	int GetItemCount(RE::TESObjectREFR* member, int itemFormID, std::string itemType) { return GetItemCount(member->formID, itemFormID, itemType); }
 
 	int GetItemCount(int actorFormID, int itemFormID, std::string itemType)
 	{
@@ -871,6 +884,8 @@ namespace Utility
 	std::string GetArmorType(RE::TESObjectARMO* armor)
 	{
 		std::string result = "ERROR";
+		if (!armor)
+			return result;
 		if (armor->ContainsKeywordString("ArmorTypeApparelHead"))
 			result = "Hat";
 		else if (armor->ContainsKeywordString("ArmorTypeApparelOrNakedBody"))

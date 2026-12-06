@@ -2,8 +2,6 @@
 
 namespace Events
 {
-	REL::Relocation<__int64 (*)(double, char*, ...)> ExecuteCommand{ REL::ID(166307) };  // From Console-Command-Runner-SF
-
 	RE::BSEventNotifyControl EventHandlerForMenu::ProcessEvent(const RE::MenuOpenCloseEvent& a_event, RE::BSTEventSource<RE::MenuOpenCloseEvent>*)
 	{
 		Info(format("Menu: name:{}, opening:{}", a_event.menuName.c_str(), a_event.opening));

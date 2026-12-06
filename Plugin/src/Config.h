@@ -49,6 +49,7 @@ namespace Config
 	inline std::unordered_map<std::string, std::string> SettingsStringMapGeneralMajor = {
 		{ "StrippingKey", "T" },
 		{ "ToggleKey", "O" },
+		{ "ControllerButton", "RB" }
 	};
 
 	inline std::unordered_map<std::string, std::string> SettingsStringMapGeneralMinor = {
@@ -94,6 +95,8 @@ namespace Config
 	std::string GetToggleKey();
 	char        GetStrippingKeyNumber();
 	char        GetToggleKeyNumber();
+	std::string GetControllerButton();
+	uint32_t	GetControllerButtonCode();
 	bool        GetEffectEnabled();
 	bool        GetStrippingKeyOn();
 	bool        GetEffectForCorpseEnabled();
